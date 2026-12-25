@@ -46,6 +46,44 @@ RFC 6238 check  T=59  expected 94287082  got 94287082  OK
 
 The page ends with four things to try, which cover the questions below.
 
+## A walk through the page
+
+### 1. When it opens
+
+![The page as it first loads](docs/screenshots/1-overview.jpg)
+
+The phone on the left shows the current code and counts down to the next one. On the
+tape, the three green steps are the codes the server would accept right now: its own
+step and one either side. Nothing has been typed yet, so the log is empty.
+
+### 2. Use a code twice
+
+![The same code refused the second time](docs/screenshots/2-code-used-twice.jpg)
+
+Press "Type the phone's code", then "Sign in", then "Sign in" again. The first attempt
+is accepted and the second is refused as already used. On the tape, that step and every
+earlier one are now hatched out. Untick "Refuse a code the second time" and the same
+code works as often as you like.
+
+### 3. Type a code into the fake page
+
+![The attacker signed in, and the real page refuses the victim](docs/screenshots/3-fake-page.jpg)
+
+Give the phone's code to the page on the right, then try it on the real page. The fake
+page says it could not sign you in. The yellow note and the log show what it did
+instead: it passed the code to the real site, the attacker was accepted, and you were
+then refused because the code had been used.
+
+### 4. Move the clock, and see the working
+
+![Phone clock 30 seconds behind, with the working shown](docs/screenshots/4-clock-drift-and-working.jpg)
+
+Drag the slider to put the phone's clock out. Here it is 30 seconds behind, so the blue
+"phone clock" line sits one step left of the server's. "Clock drift allowed" is set to
+2 steps, which widens the green band to five codes, about 150 seconds. "Show the
+working" lays out the sum behind the code on the phone, with the four chosen bytes
+highlighted.
+
 ## The lab questions
 
 **How long would a stolen code stay useful?**
