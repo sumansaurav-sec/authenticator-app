@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TOTP lab</title>
+<style>
+  :root {
+    --paper: #E6ECEE;
+    --panel: #F6F9FA;
+    --ink: #10262E;
+    --muted: #4C636C;
+    --line: #B7C5CA;
+    --device: #13262E;
+    --device-ink: #DCE9EC;
+    --accept: #18794A;
+    --accept-wash: #D5EBDD;
+    --refuse: #B42318;
+    --refuse-wash: #F6DDDA;
+    --phone: #1F5FA8;
+    --hazard: #E0A800;
+    --text: "Avenir Next", Avenir, "Segoe UI", "Helvetica Neue", sans-serif;
+    --digits: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--text);
+    font-size: 16px;
+    line-height: 1.45;
+  }
+
+  main {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 36px 24px 72px;
+  }
+
+  h1 {
+    font-size: 40px;
+    line-height: 1.1;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 0 0 8px;
+  }
+
+  h2 {
+    font-size: 19px;
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+
+  p { margin: 0 0 12px; max-width: 68ch; }
+
+  .lede { color: var(--muted); font-size: 18px; margin-bottom: 28px; }
+
+  button, input, select { font: inherit; color: inherit; }
+
+  button {
+    border: 1px solid var(--ink);
+    background: var(--ink);
+    color: var(--panel);
+    padding: 8px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  button.quiet { background: transparent; color: var(--ink); border-color: var(--line); }
+  button:hover { filter: brightness(1.15); }
+  button.quiet:hover { border-color: var(--ink); filter: none; }
+
+  :focus-visible { outline: 3px solid var(--phone); outline-offset: 2px; }
+
+  .digits { font-family: var(--digits); font-variant-numeric: tabular-nums; }
+
+  /* ---------- time tape ---------- */
+
+  .tape-block { margin-bottom: 32px; }
+
+  .tape {
+    position: relative;
+    height: 132px;
+    overflow: hidden;
+    background: var(--panel);
+    border-top: 2px solid var(--ink);
+    border-bottom: 2px solid var(--ink);
+  }
+
+  .cell {
+    position: absolute;
+    top: 30px;
+    height: 72px;
+    padding: 8px 10px;
+    border-left: 1px solid var(--line);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .cell .when { font-size: 12px; color: var(--muted); }
+  .cell .code { font-size: 20px; font-weight: 600; letter-spacing: 0.04em; }
+  .cell .note { font-size: 12px; color: var(--muted); }
+
+  .cell.open { background: var(--accept-wash); }
+  .cell.open .note { color: var(--accept); font-weight: 600; }
+
+  .cell.used {
+    background: repeating-linear-gradient(135deg,
+      var(--refuse-wash) 0 6px, var(--panel) 6px 12px);
+  }
+  .cell.used .code { text-decoration: line-through; color: var(--muted); }
+  .cell.used .note { color: var(--refuse); font-weight: 600; }
+
+  .needle {
+    position: absolute;
+    width: 2px;
+    margin-left: -1px;
+    pointer-events: none;
+  }
+  .needle span {
+    position: absolute;
+    left: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .needle.flip span { left: auto; right: 6px; }
+  .needle.of-phone { top: 0; height: 102px; background: var(--phone); color: var(--phone); }
+  .needle.of-phone span { top: 6px; }
+  .needle.of-server { top: 30px; bottom: 0; background: var(--ink); color: var(--ink); }
+  .needle.of-server span { bottom: 6px; }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 22px;
+    margin-top: 10px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .legend i {
+    display: inline-block;
+    width: 14px; height: 14px;
+    margin-right: 6px;
+    vertical-align: -2px;
+    border: 1px solid var(--line);
+  }
+  .legend .open { background: var(--accept-wash); }
+  .legend .used {
+    background: repeating-linear-gradient(135deg,
+      var(--refuse-wash) 0 3px, var(--panel) 3px 6px);
+  }
+
+  /* ---------- three actors ---------- */
+
+  .actors {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 28px;
+    align-items: start;
+    margin-bottom: 36px;
+  }
+
+  .caption { font-size: 14px; color: var(--muted); margin: 10px 2px 0; }
+
+  /* the phone */
+  .device {
+    background: var(--device);
+    color: var(--device-ink);
+    border-radius: 28px;
+    padding: 26px 22px 22px;
+  }
+  .device h2 { color: var(--device-ink); margin-bottom: 2px; }
+  .device .account { font-size: 14px; opacity: 0.75; margin-bottom: 14px; }
+
+  .now-code {
+    font-size: 46px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    line-height: 1.1;
+  }
+
+  .drain {
+    height: 4px;
+    margin: 10px 0 4px;
+    background: rgba(220, 233, 236, 0.18);
+  }
+  .drain div { height: 100%; background: var(--device-ink); }
+  .drain.low div { background: var(--hazard); }
+
+  .remaining { font-size: 14px; opacity: 0.75; margin-bottom: 16px; }
+
+  .upcoming { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 16px; }
+  .upcoming caption { text-align: left; opacity: 0.75; padding-bottom: 4px; }
+  .upcoming td { padding: 3px 0; border-top: 1px solid rgba(220, 233, 236, 0.15); }
+  .upcoming td:last-child { text-align: right; font-size: 16px; }
+
+  .device label { display: block; font-size: 14px; margin-bottom: 4px; }
+  .device input[type=range] { width: 100%; accent-color: var(--device-ink); }
+  .device button.quiet { color: var(--device-ink); border-color: rgba(220, 233, 236, 0.35); font-size: 14px; padding: 6px 10px; }
+  .device button.quiet:hover { border-color: var(--device-ink); }
+  .device :focus-visible { outline-color: var(--hazard); }
+
+  .device details { margin-top: 16px; font-size: 14px; }
+  .device summary { cursor: pointer; }
+  .device dl { margin: 10px 0 0; }
+  .device dt { opacity: 0.75; margin-top: 8px; }
+  .device dd { margin: 2px 0 0; font-family: var(--digits); font-size: 13px; overflow-wrap: anywhere; }
+  .device dd mark { background: var(--hazard); color: var(--device); padding: 0 1px; }
+  .device dd u { text-decoration-color: var(--hazard); text-decoration-thickness: 2px; }
+  .device dd.plain { font-family: var(--text); opacity: 0.75; font-size: 13px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+  /* a browser window */
+  .browser {
+    background: var(--panel);
+    border: 1px solid var(--ink);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .address {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    background: #DCE4E7;
+    font-size: 13px;
+    font-family: var(--digits);
+    overflow-wrap: anywhere;
+  }
+  .address::before {
+    content: "";
+    flex: none;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: var(--line);
+    box-shadow: 16px 0 0 var(--line);
+    margin-right: 16px;
+  }
+  .site { padding: 22px 20px 20px; }
+  .site h2 { font-size: 22px; margin-bottom: 4px; }
+  .site .who { color: var(--muted); font-size: 14px; margin-bottom: 16px; }
+  .site label { display: block; font-size: 14px; margin-bottom: 4px; }
+  .site input[type=text] {
+    width: 100%;
+    font-family: var(--digits);
+    font-size: 24px;
+    letter-spacing: 0.12em;
+    padding: 8px 10px;
+    border: 1px solid var(--ink);
+    border-radius: 6px;
+    background: #fff;
+  }
+  .verdict {
+    min-height: 3em;
+    margin: 14px 0 0;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .verdict.yes { color: var(--accept); }
+  .verdict.no { color: var(--refuse); }
+
+  .attacker {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-left: 6px solid var(--hazard);
+    background: #F8EFCF;
+    font-size: 14px;
+  }
+  .attacker strong { display: block; }
+
+  /* ---------- the server ---------- */
+
+  .server {
+    display: grid;
+    grid-template-columns: minmax(260px, 1fr) 2.2fr;
+    gap: 32px;
+    padding-top: 22px;
+    border-top: 2px solid var(--ink);
+    margin-bottom: 36px;
+  }
+
+  .setting { margin-bottom: 16px; }
+  .setting > label, .setting legend { font-weight: 600; padding: 0; }
+  .setting small { display: block; color: var(--muted); font-size: 14px; }
+  fieldset { border: 0; padding: 0; margin: 0; }
+  .choices { display: flex; gap: 14px; margin-top: 4px; }
+  input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 16px; height: 16px; vertical-align: -2px; }
+
+  .memory { margin: 0 0 16px; font-size: 15px; }
+  .memory div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); }
+  .memory dt { color: var(--muted); }
+  .memory dd { margin: 0; text-align: right; }
+
+  .log-wrap { overflow-x: auto; }
+  table.log { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .log th { text-align: left; font-weight: 600; padding: 4px 10px 6px 0; border-bottom: 1px solid var(--ink); white-space: nowrap; }
+  .log td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .log .yes { color: var(--accept); font-weight: 600; }
+  .log .no { color: var(--refuse); font-weight: 600; }
+  .log .fake { box-shadow: inset 4px 0 0 var(--hazard); }
+  .log .fake td:first-child { padding-left: 10px; }
+  .empty { color: var(--muted); padding: 14px 0; }
+
+  /* ---------- experiments ---------- */
+
+  .experiments { border-top: 2px solid var(--ink); padding-top: 22px; }
+  .experiments ol { margin: 0; padding-left: 22px; max-width: 72ch; }
+  .experiments li { margin-bottom: 12px; padding-left: 4px; }
+  .experiments li strong { display: block; }
+
+  .banner {
+    padding: 12px 14px;
+    margin-bottom: 20px;
+    background: var(--refuse-wash);
+    border-left: 6px solid var(--refuse);
+  }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 940px) {
+    .actors, .server { grid-template-columns: 1fr; }
+    h1 { font-size: 32px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>A six-digit code is a clock and a secret</h1>
+  <p class="lede">The phone and the server never talk. Each one runs the same sum over the
+    same secret and the current 30-second step, and the login works if the answers match.</p>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <section class="tape-block" aria-label="Timeline of 30-second steps">
+    <div class="tape" id="tape">
+      <div class="needle of-phone" id="needle-phone"><span>phone clock</span></div>
+      <div class="needle of-server" id="needle-server"><span>server clock</span></div>
+    </div>
+    <div class="legend">
+      <span><i class="open"></i>The server accepts this step's code right now</span>
+      <span><i class="used"></i>Already used, refused from now on</span>
+      <span>Every code on the tape, past and future, comes from the secret alone</span>
+    </div>
+  </section>
+
+  <section class="actors">
+    <div>
+      <div class="device">
+        <h2>Authenticator</h2>
+        <div class="account">Harbour Bank, <span id="account">alice</span></div>
+
+        <div class="now-code digits" id="now-code" aria-live="off">&nbsp;</div>
+        <div class="drain" id="drain"><div></div></div>
+        <div class="remaining" id="remaining">&nbsp;</div>
+
+        <table class="upcoming">
+          <caption>The next three codes</caption>
+          <tbody id="upcoming"></tbody>
+        </table>
+
+        <label for="offset" id="offset-label">Phone clock matches the server</label>
+        <input type="range" id="offset" min="-90" max="90" step="15" value="0">
+
+        <details>
+          <summary>Show the working</summary>
+          <dl>
+            <dt>Time step (phone's seconds since 1970, divided by 30)</dt>
+            <dd id="w-step"></dd>
+            <dt>The step as 8 bytes</dt>
+            <dd id="w-counter"></dd>
+            <dt>HMAC-SHA1 of those bytes, keyed with the secret</dt>
+            <dd id="w-mac"></dd>
+            <dd class="plain" id="w-offset"></dd>
+            <dt>Those 4 bytes as a number, top bit cleared</dt>
+            <dd id="w-number"></dd>
+            <dt>Its last six digits</dt>
+            <dd id="w-code"></dd>
+          </dl>
+        </details>
+
+        <details>
+          <summary>Show the secret</summary>
+          <dl>
+            <dt>Shared secret, in Base32</dt>
+            <dd id="secret"></dd>
+            <dt>Setup link, the text a QR code would hold</dt>
+            <dd id="uri"></dd>
+            <dd class="plain">Add the secret to a real authenticator app as a setup key
+              and it will show the same codes as this page.</dd>
+          </dl>
+          <div class="row">
+            <button class="quiet" id="new-secret">Enrol again with a new secret</button>
+          </div>
+        </details>
+      </div>
+      <p class="caption">The phone. It holds the secret and a clock, nothing else.</p>
+    </div>
+
+    <div>
+      <div class="browser">
+        <div class="address">https://harbourbank.test/sign-in</div>
+        <form class="site" id="real-form" autocomplete="off">
+          <h2>Harbour Bank</h2>
+          <div class="who">Signing in as alice. Password already checked.</div>
+          <label for="real-code">Code from your authenticator</label>
+          <input type="text" id="real-code" inputmode="numeric" maxlength="6" pattern="[0-9]*">
+          <div class="row">
+            <button type="submit">Sign in</button>
+            <button type="button" class="quiet" data-fill="real-code">Type the phone's code</button>
+          </div>
+          <p class="verdict" id="real-verdict" role="status"></p>
+        </form>
+      </div>
+      <p class="caption">The real sign-in page.</p>
+    </div>
+
+    <div>
+      <div class="browser">
+        <div class="address">https://harbour-bank.example/sign-in</div>
+        <form class="site" id="fake-form" autocomplete="off">
+          <h2>Harbour Bank</h2>
+          <div class="who">Signing in as alice. Password already checked.</div>
+          <label for="fake-code">Code from your authenticator</label>
+          <input type="text" id="fake-code" inputmode="numeric" maxlength="6" pattern="[0-9]*">
+          <div class="row">
+            <button type="submit">Sign in</button>
+            <button type="button" class="quiet" data-fill="fake-code">Type the phone's code</button>
+          </div>
+          <p class="verdict" id="fake-verdict" role="status"></p>
+        </form>
+      </div>
+      <p class="caption">A copy made by an attacker. Only the address differs.</p>
+      <div class="attacker" id="attacker" hidden></div>
+    </div>
+  </section>
+
+  <section class="server">
+    <div>
+      <h2>The bank's server</h2>
+
+      <div class="setting">
+        <label><input type="checkbox" id="replay"> Refuse a code the second time</label>
+        <small>Remembers the last accepted step for each user and only accepts a later one.</small>
+      </div>
+
+      <fieldset class="setting">
+        <legend>Clock drift allowed</legend>
+        <small>How far the phone's clock may be out, either side.</small>
+        <div class="choices">
+          <label><input type="radio" name="drift" value="0"> none</label>
+          <label><input type="radio" name="drift" value="1"> 1 step</label>
+          <label><input type="radio" name="drift" value="2"> 2 steps</label>
+        </div>
+      </fieldset>
+
+      <dl class="memory">
+        <div><dt>Server's current step</dt><dd class="digits" id="m-step"></dd></div>
+        <div><dt>Last accepted step for alice</dt><dd class="digits" id="m-last"></dd></div>
+        <div><dt>Wrong codes in a row</dt><dd id="m-fail"></dd></div>
+        <div><dt>A code is accepted for</dt><dd id="m-window"></dd></div>
+      </dl>
+
+      <button class="quiet" id="reset">Clear the server's memory and log</button>
+    </div>
+
+    <div>
+      <h2>What the server saw</h2>
+      <div class="log-wrap">
+        <table class="log">
+          <thead>
+            <tr><th>Time</th><th>Came from</th><th>Code</th><th>Belongs to</th><th>Answer</th></tr>
+          </thead>
+          <tbody id="log"></tbody>
+        </table>
+        <div class="empty" id="log-empty">No sign-in attempts yet. Type a code into either page above.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="experiments">
+    <h2>Four things to try</h2>
+    <ol>
+      <li><strong>Use a code twice.</strong>
+        Sign in on the real page, then press Sign in again with the same code. Untick
+        "Refuse a code the second time" and repeat. The code works as often as you like
+        until its step ends.</li>
+      <li><strong>Find out how long a stolen code lasts.</strong>
+        Drag the phone's clock 30, 60, then 90 seconds off and sign in each time. Change
+        the drift allowed and watch the green band on the tape widen: with one step either
+        side, a code is good for about 90 seconds.</li>
+      <li><strong>Type a code into the fake page.</strong>
+        The attacker signs in with it at once, and the real page then refuses you because
+        the code was already used. The code proved you hold the secret. It never said which
+        site you were typing it into.</li>
+      <li><strong>Guess.</strong>
+        Type five wrong codes on the real page. Six digits is one chance in a million, so
+        the server has to ration attempts.</li>
+    </ol>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  const USER = "alice";
+  const STEP = 30;
+  const $ = (id) => document.getElementById(id);
+
+  let keyBytes = null;       // the shared secret, as the phone holds it
+  let cryptoKey = null;
+  let cache = new Map();     // step -> {code, mac, offset, number}
+  let pending = new Set();
+  let server = null;         // last /api/state answer
+  let phoneOffset = 0;       // seconds the phone's clock is ahead of the server's
+
+  // ---------- the algorithm, in the browser ----------
+
+  function base32Decode(text) {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let bits = 0, value = 0;
+    const out = [];
+    for (const ch of text.replace(/=+$/, "").toUpperCase()) {
+      const index = alphabet.indexOf(ch);
+      if (index < 0) continue;
+      value = (value << 5) | index;
+      bits += 5;
+      if (bits >= 8) {
+        bits -= 8;
+        out.push((value >>> bits) & 0xff);
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  function counterBytes(step) {
+    const bytes = new Uint8Array(8);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(0, Math.floor(step / 2 ** 32));
+    view.setUint32(4, step >>> 0);
+    return bytes;
+  }
+
+  async function compute(step, key) {
+    const mac = new Uint8Array(
+      await crypto.subtle.sign("HMAC", key, counterBytes(step)));
+    const offset = mac[mac.length - 1] & 0x0f;
+    const number = ((mac[offset] & 0x7f) * 2 ** 24) + (mac[offset + 1] << 16) +
+                   (mac[offset + 2] << 8) + mac[offset + 3];
+    return { code: String(number % 1e6).padStart(6, "0"), mac, offset, number };
+  }
+
+  // Returns the cached result, or null while it is being worked out.
+  function resultFor(step) {
+    if (cache.has(step)) return cache.get(step);
+    if (cryptoKey && !pending.has(step)) {
+      const key = cryptoKey;
+      pending.add(step);
+      compute(step, key).then((result) => {
+        pending.delete(step);
+        if (key !== cryptoKey) return;   // secret changed meanwhile
+        cache.set(step, result);
+        render();
+      });
+    }
+    return null;
+  }
+
+  const codeFor = (step) => (resultFor(step) || { code: "······" }).code;
+
+  // ---------- talking to the server ----------
+
+  async function api(path, body) {
+    const options = body === undefined ? {} : {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    };
+    const response = await fetch(path, options);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || response.statusText);
+    return data;
+  }
+
+  function trouble(message) {
+    $("banner").textContent = message;
+    $("banner").hidden = !message;
+  }
+
+  async function refresh() {
+    try {
+      server = await api("/api/state");
+      // The server restarted and forgot us: enrol again.
+      if (keyBytes && !server.users[USER]) return enrol(false);
+      trouble("");
+      renderServer();
+    } catch (error) {
+      trouble("The server is not answering. Start it with: python3 server.py");
+    }
+  }
+
+  async function enrol(fresh) {
+    try {
+      // fresh = false keeps the secret the server already has, so a reload
+      // or a second tab shows the same codes.
+      const data = await api("/api/enrol", { user: USER, fresh: fresh === true });
+      keyBytes = base32Decode(data.secret);
+      cryptoKey = await crypto.subtle.importKey(
+        "raw", keyBytes, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+      cache = new Map();
+      pending = new Set();
+      $("secret").textContent = data.secret.match(/.{1,4}/g).join(" ");
+      $("uri").textContent = data.uri;
+      await refresh();
+      render();
+    } catch (error) {
+      trouble("Could not enrol: " + error.message);
+    }
+  }
+
+  // ---------- drawing ----------
+
+  const clock = (seconds) => new Date(seconds * 1000).toLocaleTimeString(
+    [], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+  const hex = (byte) => byte.toString(16).padStart(2, "0");
+
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
+  function render() {
+    const serverNow = Date.now() / 1000;
+    const phoneNow = serverNow + phoneOffset;
+    renderPhone(phoneNow);
+    renderTape(serverNow, phoneNow);
+    if (server) $("m-step").textContent = Math.floor(serverNow / STEP);
+  }
+
+  function renderPhone(phoneNow) {
+    const step = Math.floor(phoneNow / STEP);
+    const left = STEP - (phoneNow % STEP);
+    const result = resultFor(step);
+
+    $("now-code").textContent = result ? result.code.replace(/(...)(...)/, "$1 $2") : "··· ···";
+    $("drain").firstElementChild.style.width = (left / STEP * 100) + "%";
+    $("drain").classList.toggle("low", left <= 5);
+    $("remaining").textContent = "Changes in " + plural(Math.ceil(left), "second");
+
+    const rows = $("upcoming");
+    if (rows.children.length !== 3) {
+      rows.innerHTML = "<tr><td></td><td class='digits'></td></tr>".repeat(3);
+    }
+    for (let i = 1; i <= 3; i++) {
+      const row = rows.children[i - 1];
+      row.children[0].textContent = "from " + clock((step + i) * STEP);
+      row.children[1].textContent = codeFor(step + i);
+    }
+
+    if (result && $("w-step").dataset.step !== String(step)) {
+      $("w-step").dataset.step = step;
+      $("w-step").textContent = step;
+      $("w-counter").textContent = Array.from(counterBytes(step), hex).join(" ");
+      const mac = $("w-mac");
+      mac.textContent = "";
+      result.mac.forEach((byte, index) => {
+        const chosen = index >= result.offset && index < result.offset + 4;
+        const el = document.createElement(chosen ? "mark" : "span");
+        if (index === result.mac.length - 1) {
+          el.append(hex(byte)[0]);
+          const nibble = document.createElement("u");
+          nibble.textContent = hex(byte)[1];
+          el.append(nibble);
+        } else {
+          el.textContent = hex(byte);
+        }
+        mac.append(el, " ");
+      });
+      $("w-offset").textContent = "The last hex digit (underlined) is " +
+        result.offset.toString(16) + ", so read 4 bytes starting at position " +
+        result.offset + " (highlighted).";
+      $("w-number").textContent = result.number;
+      $("w-code").textContent = result.code;
+    }
+  }
+
+  function renderTape(serverNow, phoneNow) {
+    const tape = $("tape");
+    const width = tape.clientWidth;
+    const cells = Math.max(3, Math.floor(width / 128));
+    const span = cells * STEP;                 // seconds visible
+    const left = serverNow - span * 0.4;       // time at the left edge
+    const x = (t) => (t - left) / span * width;
+
+    const serverStep = Math.floor(serverNow / STEP);
+    const drift = server ? server.drift_steps : 1;
+    const replay = server ? server.replay_protection : true;
+    const last = server && server.users[USER]
+      ? server.users[USER].last_accepted_step : null;
+
+    const first = Math.floor(left / STEP);
+    const wanted = [];
+    for (let s = first; s <= first + cells; s++) wanted.push(s);
+
+    // Reuse cell elements; only their position and text change.
+    const existing = tape.querySelectorAll(".cell");
+    for (let i = existing.length; i < wanted.length; i++) {
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      cell.innerHTML = "<div class='when'></div><div class='code digits'></div><div class='note'></div>";
+      tape.prepend(cell);
+    }
+    tape.querySelectorAll(".cell").forEach((cell, i) => {
+      if (i >= wanted.length) return cell.remove();
+      const s = wanted[i];
+      const used = replay && last !== null && s <= last;
+      const open = !used && Math.abs(s - serverStep) <= drift;
+      cell.className = "cell" + (used ? " used" : open ? " open" : "");
+      cell.style.left = x(s * STEP) + "px";
+      cell.style.width = (STEP / span * width) + "px";
+      cell.children[0].textContent = clock(s * STEP);
+      cell.children[1].textContent = codeFor(s);
+      cell.children[2].textContent = used ? "already used" : open ? "accepted now" : "";
+    });
+
+    $("needle-server").style.left = x(serverNow) + "px";
+    const phoneX = Math.min(width - 2, Math.max(2, x(phoneNow)));
+    const needle = $("needle-phone");
+    needle.style.left = phoneX + "px";
+    needle.classList.toggle("flip", phoneX > width - 110);
+    $("needle-server").classList.toggle("flip", x(serverNow) > width - 110);
+  }
+
+  function renderServer() {
+    $("replay").checked = server.replay_protection;
+    document.querySelectorAll("input[name=drift]").forEach((radio) => {
+      radio.checked = Number(radio.value) === server.drift_steps;
+    });
+
+    const user = server.users[USER] || {};
+    $("m-last").textContent = !server.replay_protection ? "not remembered"
+      : user.last_accepted_step == null ? "none yet" : user.last_accepted_step;
+    $("m-fail").textContent = user.locked_for > 0
+      ? "locked for " + plural(user.locked_for, "second")
+      : (user.failures || 0) + " of " + server.max_failures;
+    const steps = 2 * server.drift_steps + 1;
+    $("m-window").textContent = plural(steps, "step") + ", about " + steps * STEP + " seconds";
+
+    const body = $("log");
+    body.textContent = "";
+    $("log-empty").hidden = server.log.length > 0;
+    for (const entry of server.log.slice().reverse()) {
+      const row = body.insertRow();
+      if (entry.source !== "login page") row.className = "fake";
+      row.insertCell().textContent = clock(entry.time);
+      row.insertCell().textContent =
+        entry.source === "login page" ? "real page" : "attacker, via the fake page";
+      const code = row.insertCell();
+      code.textContent = entry.code;
+      code.className = "digits";
+      const diff = entry.step == null ? null : entry.step - entry.server_step;
+      row.insertCell().textContent = diff === null ? "no step in the window"
+        : diff === 0 ? "the current step"
+        : plural(Math.abs(diff), "step") + (diff < 0 ? " back" : " ahead");
+      const answer = row.insertCell();
+      answer.textContent = entry.accepted ? "accepted" : "refused: " + entry.reason;
+      answer.className = entry.accepted ? "yes" : "no";
+    }
+  }
+
+  // ---------- actions ----------
+
+  const REASONS = {
+    "wrong code": "That code is not right. Check the phone and try again.",
+    "already used": "That code has already been used. Wait for the next one.",
+    "too many attempts": "Too many wrong codes. Wait a minute, then try again.",
+    "unknown user": "The server does not know this user.",
+  };
+
+  function readCode(input) {
+    const code = input.value.replace(/\s/g, "");
+    return /^[0-9]{6}$/.test(code) ? code : null;
+  }
+
+  function say(el, ok, text) {
+    el.className = "verdict " + (ok ? "yes" : "no");
+    el.textContent = text;
+  }
+
+  $("real-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const code = readCode($("real-code"));
+    if (!code) return say($("real-verdict"), false, "Enter the six digits from the phone.");
+    try {
+      const entry = await api("/api/verify", { user: USER, code, source: "login page" });
+      say($("real-verdict"), entry.accepted,
+          entry.accepted ? "Signed in as alice." : REASONS[entry.reason] || entry.reason);
+    } catch (error) {
+      say($("real-verdict"), false, "Could not reach the server: " + error.message);
+    }
+    refresh();
+  });
+
+  $("fake-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const code = readCode($("fake-code"));
+    if (!code) return say($("fake-verdict"), false, "Enter the six digits from the phone.");
+    const note = $("attacker");
+    try {
+      // The fake page never checks the code. It hands it to the attacker,
+      // who types it into the real site while it is still fresh.
+      const entry = await api("/api/verify", { user: USER, code, source: "fake page relay" });
+      say($("fake-verdict"), false, "We could not sign you in. Try again later.");
+      note.hidden = false;
+      note.textContent = "";
+      const head = document.createElement("strong");
+      head.textContent = "What you did not see";
+      note.append(head, "The page sent " + code + " to the attacker, who typed it into the real site. " +
+        (entry.accepted ? "The bank signed the attacker in as alice."
+                        : "This time the bank refused it: " + entry.reason + "."));
+    } catch (error) {
+      say($("fake-verdict"), false, "Could not reach the server: " + error.message);
+    }
+    refresh();
+  });
+
+  document.querySelectorAll("[data-fill]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const step = Math.floor((Date.now() / 1000 + phoneOffset) / STEP);
+      const result = resultFor(step);
+      if (result) $(button.dataset.fill).value = result.code;
+      $(button.dataset.fill).focus();
+    });
+  });
+
+  $("offset").addEventListener("input", (event) => {
+    phoneOffset = Number(event.target.value);
+    const away = Math.abs(phoneOffset);
+    $("offset-label").textContent = phoneOffset === 0 ? "Phone clock matches the server"
+      : "Phone clock is " + plural(away, "second") + (phoneOffset < 0 ? " behind" : " ahead");
+    render();
+  });
+
+  async function change(path, body) {
+    try { server = await api(path, body); trouble(""); renderServer(); render(); }
+    catch (error) { trouble("Could not change that: " + error.message); }
+  }
+
+  $("replay").addEventListener("change", (event) =>
+    change("/api/settings", { replay_protection: event.target.checked }));
+  document.querySelectorAll("input[name=drift]").forEach((radio) => {
+    radio.addEventListener("change", () =>
+      change("/api/settings", { drift_steps: Number(radio.value) }));
+  });
+  $("reset").addEventListener("click", () => {
+    $("attacker").hidden = true;
+    $("real-verdict").textContent = "";
+    $("fake-verdict").textContent = "";
+    change("/api/reset", {});
+  });
+  $("new-secret").addEventListener("click", () => enrol(true));
+
+  window.addEventListener("resize", render);
+
+  if (!window.crypto || !crypto.subtle) {
+    trouble("This browser will not do the sum here. Open the page at http://127.0.0.1:8000");
+  } else {
+    enrol(false);
+    setInterval(render, 200);
+    setInterval(refresh, 1000);
+  }
+})();
+</script>
+</body>
+</html>
