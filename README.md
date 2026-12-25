@@ -107,3 +107,7 @@ so a fake page can pass it on to the real site within seconds and log in as you.
 - There are no passwords or sessions. The page assumes the password step already passed.
 - The attempt limit is five wrong codes, then a 60-second lock, per user.
 - Do not reuse a secret from this demo for a real account.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
